@@ -2,7 +2,7 @@
 
 Juego web por turnos para **2 a 8 personas** en una sala privada. Cada jugador usa su propio navegador. Se gana con la menor cantidad de puntos y se admite victoria compartida.
 
-La [especificación funcional v1.4](./casino_chino_especificacion_funcional_v1_4.md) añade el compromiso del armador: quien arma debe volver a armar o llevar su armada. Se conservan la [v1.3](./casino_chino_especificacion_funcional_v1_3.md), que permitió crear o extender una armada con una suma aunque la carta elegida pueda llevar, la [v1.2](./casino_chino_especificacion_funcional_v1_2.md), que lo permitía solo para extender, la [v1.1](./casino_chino_especificacion_funcional_v1_1.md), que precisó la elección entre llevar una armada y extenderla, y el [texto original v1.0](./casino_chino_especificacion_funcional_v1_0.md).
+La [especificación funcional v1.4](./docs/casino_chino_especificacion_funcional_v1_4.md) añade el compromiso del armador: quien arma debe volver a armar o llevar su armada. Se conservan la [v1.3](./docs/casino_chino_especificacion_funcional_v1_3.md), que permitió crear o extender una armada con una suma aunque la carta elegida pueda llevar, la [v1.2](./docs/casino_chino_especificacion_funcional_v1_2.md), que lo permitía solo para extender, la [v1.1](./docs/casino_chino_especificacion_funcional_v1_1.md), que precisó la elección entre llevar una armada y extenderla, y el [texto original v1.0](./docs/casino_chino_especificacion_funcional_v1_0.md).
 
 ## Iniciar
 
