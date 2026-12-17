@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
 import {
-  limits, seatCount, type Action, type ClientEvents, type Reply, type RoomView, type ServerEvents, type Settings, type Signal,
+  limits, seatCount, type Action, type ClientEvents, type IceServer, type Reply, type RoomView, type ServerEvents,
+  type Settings, type Signal,
 } from '../../packages/contracts/index'
 import { applyMove, createGame, legalMoves, validateSettings } from '../../packages/game-engine/index'
 import type { Member, Room, RoomStore } from './store'
@@ -33,6 +34,30 @@ export function reachable(data: Signal, address: string): Signal | undefined {
   if (!parts[4]?.endsWith('.local')) return
   parts[4] = ip
   return { candidate: { ...data.candidate, candidate: parts.join(' ') } }
+}
+
+/**
+ * Reads `ICE_SERVERS`, a JSON list such as `[{"urls":"stun:stun.example.org:3478"}]`.
+ * Without it voice and video only connect devices on the same network.
+ */
+export function iceServers(text = process.env.ICE_SERVERS): IceServer[] {
+  if (!text?.trim()) return []
+  const address = (value: unknown) => typeof value === 'string' && /^(?:stun|turns?):\S+$/.test(value)
+  const optional = (value: unknown) => value === undefined || typeof value === 'string'
+  try {
+    const list: unknown = JSON.parse(text)
+    if (!Array.isArray(list)) throw new Error('No es una lista.')
+    return list.map(entry => {
+      const { urls, username, credential } = entry ?? {}
+      const valid = Array.isArray(urls) ? urls.length > 0 && urls.every(address) : address(urls)
+      if (!valid || !optional(username) || !optional(credential)) throw new Error('Servidor no válido.')
+      return { urls, ...(username !== undefined && { username }), ...(credential !== undefined && { credential }) }
+    })
+  } catch {
+    // A wrong setting must not keep people from playing.
+    console.error('ICE_SERVERS no es una lista JSON de servidores STUN o TURN. La voz y el video solo conectarán en la misma red.')
+    return []
+  }
 }
 
 function newCode(store: RoomStore) {
@@ -94,7 +119,7 @@ function project(room: Room, me: string, live: Map<string, { mic: boolean; cam: 
   return view
 }
 
-export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomStore) {
+export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomStore, ice = iceServers()) {
   const sessions = new Map<Peer, Connection>()
   const handovers = new Map<string, NodeJS.Timeout>()
 
@@ -248,6 +273,7 @@ export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomSto
   }
 
   io.on('connection', peer => {
+    if (ice.length) peer.emit('ice', ice)
     peer.on('action', (action, reply) => {
       if (typeof reply !== 'function') return
       const before = sessions.get(peer)
@@ -265,7 +291,8 @@ export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomSto
     peer.on('signal', (to, data) => {
       const session = sessions.get(peer)
       if (!session || typeof to !== 'string' || !data || typeof data !== 'object') return
-      const direct = reachable(data, peer.handshake.address)
+      // Behind a hosting proxy the socket address is the proxy, not the device.
+      const direct = peer.handshake.headers['x-forwarded-for'] ? undefined : reachable(data, peer.handshake.address)
       for (const [other, { player }] of connections(session.room)) {
         if (player !== to || other === peer) continue
         other.emit('signal', session.player, data)

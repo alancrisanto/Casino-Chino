@@ -86,7 +86,10 @@ export type ClientEvents = {
   action: (action: Action, reply: (response: Reply) => void) => void
   signal: (to: string, data: Signal) => void
 }
+/** A STUN server tells a browser its public address. A TURN server relays a call that cannot go direct. */
+export type IceServer = { urls: string | string[]; username?: string; credential?: string }
 export type ServerEvents = {
   state: (view: RoomView) => void
   signal: (from: string, data: Signal) => void
+  ice: (servers: IceServer[]) => void
 }

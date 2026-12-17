@@ -1,0 +1,30 @@
+# Despliegue en Render. En el panel elige New > Blueprint y selecciona este repositorio.
+services:
+  - type: web
+    name: casino-chino
+    runtime: node
+    plan: free
+    # La región no se puede cambiar después de crear el servicio.
+    region: virginia
+    # Compilar necesita las dependencias de desarrollo aunque el entorno sea de producción.
+    buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm build
+    # Render ya atiende HTTPS y entrega HTTP al proceso, así que no hace falta el certificado propio.
+    startCommand: pnpm start:hosted
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      # En el plan gratuito esta carpeta se vacía cuando el servicio se reinicia o se duerme.
+      - key: FRIENDLYCAS_DATA_DIR
+        value: .friendlycas/rooms
+      # Servidores STUN públicos para que la voz y el video conecten entre redes distintas.
+      # Añade aquí un servidor TURN con usuario y clave si alguna red bloquea las llamadas directas.
+      - key: ICE_SERVERS
+        value: '[{"urls":["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]'
+    # Con un plan de pago las salas pueden sobrevivir a los reinicios.
+    # Quita los comentarios y cambia FRIENDLYCAS_DATA_DIR a /var/data/rooms.
+    # disk:
+    #   name: salas
+    #   mountPath: /var/data
+    #   sizeGB: 1

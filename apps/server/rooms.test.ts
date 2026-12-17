@@ -5,7 +5,7 @@ import { io, type Socket } from 'socket.io-client'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { defaultSettings, type Action, type ClientEvents, type RoomView, type ServerEvents } from '../../packages/contracts/index'
 import { createApp } from './app'
-import { reachable } from './rooms'
+import { iceServers, reachable } from './rooms'
 
 type Client = Socket<ServerEvents, ClientEvents>
 const clients: Client[] = []
@@ -231,6 +231,42 @@ test('offers hidden addresses again with the real one, only inside a private net
   }
   expect(reachable({ candidate: { candidate: open } }, '192.168.1.23')).toBeUndefined()
   expect(reachable({ description: { type: 'offer', sdp: '' } }, '192.168.1.23')).toBeUndefined()
+})
+
+test('names the call servers to each browser only when the host sets them', async () => {
+  const stun = { urls: ['stun:stun.example.org:3478', 'stun:other.example.org:19302'] }
+  const turn = { urls: 'turn:turn.example.org:3478?transport=udp', username: 'mesa', credential: 'clave' }
+  expect(iceServers(JSON.stringify([stun, turn]))).toEqual([stun, turn])
+  expect(iceServers(' ')).toEqual([])
+  const complaints: unknown[] = []
+  const { error } = console
+  console.error = (...args) => complaints.push(args)
+  try {
+    for (const wrong of ['stun:stun.example.org', '{}', '[{"urls":"https://example.org"}]', '[{"urls":[]}]', '[7]',
+      '[{"urls":"turn:turn.example.org","credential":7}]']) {
+      expect(iceServers(wrong)).toEqual([])
+    }
+  } finally {
+    console.error = error
+  }
+  expect(complaints).toHaveLength(6)
+
+  const quiet = connect()
+  const told: unknown[] = []
+  quiet.socket.on('ice', servers => told.push(servers))
+  await quiet.next({ type: 'create', name: 'Ana' })
+  expect(told).toEqual([])
+
+  await app.close()
+  process.env.ICE_SERVERS = JSON.stringify([stun])
+  try {
+    await start()
+  } finally {
+    delete process.env.ICE_SERVERS
+  }
+  const hosted = connect()
+  hosted.socket.on('ice', servers => told.push(servers))
+  await expect.poll(() => told, { interval: 5 }).toEqual([[stun]])
 })
 
 test('relays the table chat to everyone without touching the game revision', async () => {

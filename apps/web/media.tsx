@@ -18,10 +18,14 @@ type Media = {
 const MediaContext = createContext<Media>({ supported: false, mic: false, cam: false, toggle() {}, streams: new Map() })
 export const MediaProvider = MediaContext.Provider
 
+// A server reachable from other networks names the STUN and TURN servers as soon as the socket connects.
+let iceServers: RTCIceServer[] = []
+socket.on('ice', servers => { iceServers = servers })
+
 /**
  * Voice and video travel straight between browsers. The server only relays the negotiation.
  * Two people are linked as soon as one of them turns something on.
- * No relay servers are used, so it works on the same network, not across the internet.
+ * On its own this works on the same network. The servers named by `ICE_SERVERS` carry it across the internet.
  */
 export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text: string) => void): Media {
   const [on, setOn] = useState({ mic: false, cam: false })
@@ -43,7 +47,7 @@ export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text
   const others = room ? room.players.filter(p => p.online && p.id !== room.me).map(p => p.id).sort().join() : ''
 
   function connect(id: string) {
-    const pc = new RTCPeerConnection()
+    const pc = new RTCPeerConnection({ iceServers })
     // When both sides offer at once, the polite one yields. Each pair agrees on who that is.
     const link: Link = { pc, stream: new MediaStream(), offering: false, ignoring: false, polite: now.current.room!.me < id }
     links.current.set(id, link)
@@ -77,7 +81,9 @@ export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text
       failures.current.set(id, count)
       if (count === 1) {
         const name = now.current.room?.players.find(p => p.id === id)?.name ?? 'otra persona'
-        warn('No se pudo conectar la voz o el video con ' + name + '. Comprueben que están en la misma red.')
+        warn('No se pudo conectar la voz o el video con ' + name + (iceServers.length
+          ? '. La red de alguno de los dos puede estar bloqueando las llamadas.'
+          : '. Comprueben que están en la misma red.'))
       }
       if (count < 3) renew()
     }

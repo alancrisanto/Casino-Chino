@@ -4,11 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@11.1.1",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "concurrently -k \"tsx watch apps/server/index.ts\" \"vite\"",
     "build": "tsc --noEmit && vite build",
     "start": "tsx apps/server/index.ts",
     "start:wifi": "tsx apps/server/index.ts --wifi",
+    "start:hosted": "tsx apps/server/index.ts --http",
     "test": "vitest run",
     "test:web": "pnpm build && tsx --test tests/web.ts tests/table-layout.ts",
     "check": "tsc --noEmit"

@@ -19,6 +19,7 @@ Elige **un modo** según dónde estén los participantes.
 | --- | --- | --- |
 | En una PC | `pnpm start` | Abre [la aplicación local](http://127.0.0.1:4173) en dos navegadores o en una ventana normal y otra privada. |
 | En la misma red Wi-Fi de confianza | `pnpm start:wifi` | Abre en **todos** los dispositivos la dirección `https://…` que muestra la terminal y acepta el aviso del certificado. La PC debe seguir encendida y conectada. |
+| Por internet | [Desplegar en Render](#desplegar-en-render) | Abre la dirección `https://….onrender.com` del servicio. No depende de que tu PC siga encendida. |
 | Desarrollo | `pnpm dev` | Vite muestra la URL y reenvía Socket.IO al servidor del puerto 4173. Detén primero el servidor local con Ctrl+C si ocupa ese puerto. |
 
 ### HTTPS con certificado propio
@@ -31,6 +32,39 @@ Los navegadores solo entregan el micrófono y la cámara a páginas HTTPS, salvo
 - `pnpm start:wifi --http` sirve sin HTTPS. No hay aviso, pero los demás dispositivos no pueden usar micrófono ni cámara.
 
 El modo Wi-Fi escucha en la dirección IPv4 privada del adaptador inalámbrico. Si hay varios adaptadores o tienen otro nombre, asigna la IP deseada a `$env:HOST` y ejecuta `pnpm start`. Para personalizar el puerto usa `$env:PORT`. Evita ejecutar dos procesos sobre la misma carpeta de salas. Ningún comando cambia el firewall ni publica el juego en internet. Las redes que aíslan dispositivos pueden impedir la conexión.
+
+### Desplegar en Render
+
+El archivo [`render.yaml`](./render.yaml) describe el servicio completo. Instala, compila y arranca con `pnpm start:hosted`, que sirve HTTP porque Render ya atiende HTTPS con un certificado reconocido.
+
+1. En el panel de Render elige **New > Blueprint** y selecciona este repositorio.
+2. Revisa la región antes de confirmar, porque después no se puede cambiar.
+3. Cuando termine el primer despliegue, abre la dirección `https://….onrender.com` del servicio. Cada cambio que llegue a `main` se despliega solo.
+
+| Variable | Valor en `render.yaml` | Para qué sirve |
+| --- | --- | --- |
+| `HOST` | `0.0.0.0` | Acepta las conexiones que entrega Render. El puerto llega en `PORT`. |
+| `FRIENDLYCAS_DATA_DIR` | `.friendlycas/rooms` | Carpeta de las salas guardadas. |
+| `ICE_SERVERS` | Dos servidores STUN públicos | Lista JSON de servidores STUN y TURN para la voz y el video. |
+
+Con el plan gratuito conviene saber tres cosas.
+
+- **El servicio se duerme** tras 15 minutos sin tráfico y la siguiente visita tarda cerca de un minuto. Según la documentación de Render, los mensajes de las conexiones abiertas cuentan como tráfico, así que no debería dormirse mientras alguien tenga la mesa abierta.
+- **Las salas no sobreviven** a un reinicio, a un despliegue ni a que el servicio se duerma, porque el disco es temporal. Con un plan de pago puedes activar el disco que está comentado en `render.yaml`.
+- **Una sola instancia.** El guardado en archivos no admite repartir las salas entre varias.
+
+La voz y el video siguen viajando directo entre los navegadores. Los servidores STUN solo le dicen a cada navegador cuál es su dirección pública, y con eso conectan la mayoría de las redes de casa. Las redes de datos móviles y las de oficina suelen necesitar un servidor de relevo TURN, que Render no puede alojar. Contrata uno aparte y añádelo a `ICE_SERVERS`.
+
+```json
+[
+  { "urls": ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] },
+  { "urls": "turn:turn.example.org:3478", "username": "usuario", "credential": "clave" }
+]
+```
+
+El usuario y la clave del TURN llegan a cada navegador que abre el sitio, así que usa credenciales que puedas renovar. Si `ICE_SERVERS` no es una lista válida, el servidor lo indica en el registro y la voz y el video quedan limitados a la misma red.
+
+Para otro servicio con Node y WebSocket sirven las mismas variables y el mismo comando de arranque.
 
 ## Jugar con amigos
 
@@ -67,7 +101,7 @@ flowchart LR
 | [Servidor](./apps/server/rooms.ts) | Mantiene la identidad de cada asiento. Verifica el turno y la revisión para rechazar jugadas repetidas. Distribuye manos privadas, cartas visibles y opciones legales. Asigna los asientos y retransmite el chat sin alterar la revisión de la partida. |
 | [Guardado](./apps/server/store.ts) | Escribe una instantánea de la sala antes de confirmar cada jugada. Permite recuperar las partidas después de reiniciar un proceso. |
 | [HTTPS](./apps/server/secure.ts) | Emite y renueva el certificado propio. Atiende HTTPS y redirige HTTP en un mismo puerto. |
-| [Voz y video](./apps/web/media.tsx) | Conecta los navegadores entre sí con WebRTC. El servidor solo retransmite la negociación entre personas de la misma sala y anota quién tiene activo el micrófono o la cámara. Como los navegadores ocultan su dirección tras un nombre `.local` que otros dispositivos no siempre resuelven, el servidor añade la dirección de red local de cada dispositivo para que puedan encontrarse. |
+| [Voz y video](./apps/web/media.tsx) | Conecta los navegadores entre sí con WebRTC. El servidor solo retransmite la negociación entre personas de la misma sala y anota quién tiene activo el micrófono o la cámara. Como los navegadores ocultan su dirección tras un nombre `.local` que otros dispositivos no siempre resuelven, el servidor añade la dirección de red local de cada dispositivo para que puedan encontrarse. Si se configura `ICE_SERVERS`, entrega esa lista a cada navegador para conectar entre redes distintas. |
 | [Web](./apps/web/main.tsx) | Interfaz responsive en React, Vite y CSS. Solo muestra las opciones que autoriza el servidor. |
 
 ### Armar en lugar de llevar
@@ -87,10 +121,10 @@ El último jugador que creó o extendió una armada es su armador. Mientras cons
 ### Límites de esta entrega
 
 - La sala acepta de 1 a 6 mazos, de 0 a 8 cartas base de mesa y tandas de 1 a 8 cartas o reparto completo. El motor admite valores más amplios. Las barridas valen cero puntos salvo que el anfitrión active un punto por cada una. La especificación define el ajuste `SweepScoring` pero no su valor. Se eligió un punto.
-- La voz y el video viajan directo entre los navegadores, sin servidores de relevo. Funcionan entre dispositivos de la misma red. Cada persona envía su señal a todas las demás, así que con muchas cámaras a la vez sube el consumo de red y de batería. Dos dispositivos con altavoz en la misma habitación pueden acoplarse. Para conectar, cada persona de la sala recibe la dirección de red local de las demás. Se probaron entre Chromium y Firefox en una misma PC con dispositivos simulados, no con teléfonos reales ni con Safari. Si dos dispositivos no logran conectarse, aparece un aviso y se reintenta.
+- La voz y el video viajan directo entre los navegadores. Sin `ICE_SERVERS` funcionan entre dispositivos de la misma red. Con servidores STUN conectan también entre la mayoría de las redes de casa, y las más restrictivas necesitan un TURN. Cada persona envía su señal a todas las demás, así que con muchas cámaras a la vez sube el consumo de red y de batería. Dos dispositivos con altavoz en la misma habitación pueden acoplarse. Para conectar, cada persona de la sala recibe la dirección de red local de las demás. Se probaron entre Chromium y Firefox en una misma PC con dispositivos simulados, no con teléfonos reales ni con Safari. Si dos dispositivos no logran conectarse, aparece un aviso y se reintenta.
 - La clave que recupera el asiento se guarda en el navegador. El servidor guarda su hash y el estado privado completo de la mesa. Usa archivos locales en `~/.friendlycas/rooms` o `~/.friendlycas/rooms-wifi`. Puedes cambiar la ubicación con `FRIENDLYCAS_DATA_DIR`. Las salas sin conexiones caducan a las 24 horas.
 - El almacenamiento local es para una instancia. Para operar varias instancias habrá que coordinar escrituras y difundir jugadas entre servidores. PostgreSQL es la evolución propuesta para el almacenamiento compartido.
-- Esta versión está pensada para una red de confianza. Para jugar desde redes distintas falta desplegarla en un servidor accesible con un certificado reconocido, soporte WebSocket, almacenamiento persistente y un servidor de relevo TURN para la voz y el video.
+- Cualquiera que tenga el código de una sala puede entrar a ella. No hay cuentas ni contraseñas, así que al publicar el juego en internet comparte los códigos solo con quien vaya a jugar. El despliegue en Render no se probó en el propio servicio, y la conexión de voz y video entre redes distintas tampoco.
 - Las manos grandes se desplazan dentro del área de juego. En mesas con muchas alternativas empatadas puede aumentar el coste de calcular todas las opciones.
 
 ## Verificar
