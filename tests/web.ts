@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, type Browser, type Page } from 'playwright'
+import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwright'
 import { createApp } from '../apps/server/app'
 import { RoomStore } from '../apps/server/store'
 import { defaultSettings } from '../packages/contracts'
@@ -23,6 +23,18 @@ function streaming(page: Page, selector: string) {
     return media instanceof HTMLVideoElement ? media.videoWidth > 0
       : stream.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)
   }, selector)
+}
+
+/** Resolves once new pictures keep arriving, so the frozen last frame of a dead call does not count. */
+function advancing(page: Page, selector: string) {
+  return page.waitForFunction(query => {
+    const video = document.querySelector<HTMLVideoElement>(query)
+    if (!video) return false
+    const seen = video.getVideoPlaybackQuality().totalVideoFrames
+    const before = Number(video.dataset.frames ?? NaN)
+    video.dataset.frames = String(seen)
+    return seen > before
+  }, selector, { polling: 500 })
 }
 
 async function run(
@@ -181,6 +193,79 @@ function seedChoice(store: RoomStore) {
     store.save({ code, host: 'Ana', players, game, revision: 1, updatedAt: Date.now() })
   }
 }
+
+test('La llamada se recupera cuando una página se reconecta sin que el servidor lo note', () => run(async (browser, url) => {
+  const desk = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  const phone = await browser.newPage(mobile)
+  const complaints: string[] = []
+  // A network that drops without saying goodbye: the page loses its socket and the server keeps the old one open.
+  const sockets = new Map<Page, WebSocketRoute[]>([[desk, []], [phone, []]])
+  const drop = async (page: Page) => {
+    await sockets.get(page)!.at(-1)!.close()
+    await page.locator('.live.off').waitFor()
+    await page.locator('.live:not(.off)').waitFor()
+  }
+  for (const page of [desk, phone]) {
+    await page.routeWebSocket(/socket\.io/, socket => {
+      const server = socket.connectToServer()
+      // Closing one side must not close the other.
+      socket.onClose(() => {})
+      server.onClose(() => {})
+      sockets.get(page)!.push(socket)
+    })
+    page.setDefaultTimeout(10_000)
+    page.on('pageerror', error => complaints.push(error.message))
+    page.on('console', message => { if (message.type() !== 'log' && message.type() !== 'info') complaints.push(message.text()) })
+    await page.goto(url)
+    await page.locator('.entry').waitFor()
+  }
+  await desk.getByPlaceholder('Escribe tu nombre').fill('Ana')
+  await desk.getByText('Crear sala').click()
+  const code = await desk.locator('.code').innerText()
+  await phone.getByText('Unirme con código').tap()
+  await phone.getByPlaceholder('Escribe tu nombre').fill('Juan')
+  await phone.getByPlaceholder('6 caracteres').fill(code)
+  await phone.getByText('Unirme a la sala').tap()
+  await phone.locator('.lobby').waitFor()
+  const rival = '.seat.is-taken:not(.is-mine) '
+  await desk.locator(rival).waitFor()
+  await desk.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('.seat.is-offline')) document.body.dataset.sawOffline = 'yes'
+    }).observe(document.body, { subtree: true, attributes: true, childList: true })
+  })
+  await desk.getByRole('button', { name: 'Activar cámara' }).click()
+  await desk.getByRole('button', { name: 'Activar micrófono' }).click()
+  await streaming(phone, rival + '.avatar video')
+  await streaming(phone, 'audio')
+  await phone.getByRole('button', { name: 'Activar cámara' }).tap()
+  await advancing(desk, rival + '.avatar video')
+
+  // The phone comes back with its camera still on and calls again from scratch.
+  await drop(phone)
+  await advancing(phone, rival + '.avatar video')
+  await streaming(phone, 'audio')
+  await advancing(desk, rival + '.avatar video')
+
+  // The phone comes back with everything off, and still gets the call from the desk.
+  await phone.getByRole('button', { name: 'Apagar cámara' }).tap()
+  await desk.locator(rival + '.avatar video').waitFor({ state: 'detached' })
+  await drop(phone)
+  await advancing(phone, rival + '.avatar video')
+  await streaming(phone, 'audio')
+
+  // Both come back at the same moment with something to send, so both call at once.
+  await phone.getByRole('button', { name: 'Activar cámara' }).tap()
+  await advancing(desk, rival + '.avatar video')
+  await Promise.all([drop(desk), drop(phone)])
+  await advancing(phone, rival + '.avatar video')
+  await streaming(phone, 'audio')
+  await advancing(desk, rival + '.avatar video')
+
+  // All along the desk saw the phone as connected, because its old sockets never closed.
+  assert.equal(await desk.evaluate(() => document.body.dataset.sawOffline), undefined)
+  assert.deepEqual(complaints, [])
+}))
 
 test('La sección 18 permite extender solo con respaldo y sin otra captura', () => run(async (browser, url) => {
   for (const code of ['PRUEBA', 'JUEGAA', 'JUEGAB', 'JUEGAC']) {

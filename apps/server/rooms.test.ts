@@ -219,6 +219,28 @@ test('relays voice and video signals inside the room and forgets them on disconn
   expect(leaked).toEqual([])
 })
 
+test('tells the room when someone comes back on a new connection while the old one lingers', async () => {
+  const { a, b, code, token } = await lobby()
+  const arrival = () => b.state.players.find(p => p.id === a.state.me)!.arrival
+  const first = arrival()
+  expect(first).toBeGreaterThan(0)
+  expect(b.state.players.find(p => p.id === b.state.me)!.arrival).toBeGreaterThan(first)
+  // The page lost its network and returns before the server notices that the old socket is gone.
+  const again = connect()
+  await again.next({ type: 'resume', code, token })
+  await expect.poll(arrival, { interval: 5 }).toBeGreaterThan(first)
+  expect(b.state.players.find(p => p.id === a.state.me)!.online).toBe(true)
+  again.socket.disconnect()
+  await expect.poll(arrival, { interval: 5 }).toBe(first)
+  a.socket.disconnect()
+  await expect.poll(arrival, { interval: 5 }).toBe(0)
+})
+
+test('keeps the names of each call when it adds a reachable address', () => {
+  const candidate = { candidate: 'candidate:1 1 udp 2113937151 5f1c7f3e-2f0a-4c57.local 50185 typ host generation 0' }
+  expect(reachable({ candidate, session: 'una', peer: 'otra' }, '192.168.1.23')).toMatchObject({ session: 'una', peer: 'otra' })
+})
+
 test('offers hidden addresses again with the real one, only inside a private network', () => {
   const hidden = { candidate: 'candidate:1 1 udp 2113937151 5f1c7f3e-2f0a-4c57.local 50185 typ host generation 0', sdpMid: '0' }
   const open = 'candidate:1 1 udp 2113937151 192.168.1.9 50185 typ host generation 0'

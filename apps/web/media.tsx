@@ -5,7 +5,19 @@ import { socket } from './session'
 
 type Player = RoomView['players'][number]
 type Kind = 'mic' | 'cam'
-type Link = { pc: RTCPeerConnection; stream: MediaStream; offering: boolean; ignoring: boolean; polite: boolean }
+type Link = {
+  pc: RTCPeerConnection
+  stream: MediaStream
+  offering: boolean
+  /** An answer is being applied, so the call is about to be free for the next offer. */
+  answering: boolean
+  ignoring: boolean
+  polite: boolean
+  /** Names this call. Starting over makes a new one. */
+  session: string
+  /** The call on the other side, once this one accepts something from it. */
+  peer?: string
+}
 type Media = {
   supported: boolean
   mic: boolean
@@ -35,6 +47,7 @@ export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text
   const local = useRef<MediaStream | undefined>(undefined)
   const asking = useRef(new Set<Kind>())
   const failures = useRef(new Map<string, number>())
+  const arrivals = useRef(new Map<string, number>())
   // Socket and device callbacks outlive a render and need the latest values.
   const now = useRef({ room, on })
   now.current = { room, on }
@@ -44,26 +57,39 @@ export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text
   const supported = capable && Boolean(navigator.mediaDevices?.getUserMedia)
   const code = room?.code
   const me = room?.players.find(p => p.id === room.me)
-  const others = room ? room.players.filter(p => p.online && p.id !== room.me).map(p => p.id).sort().join() : ''
+  const others = room ? room.players.filter(p => p.online && p.id !== room.me).map(p => p.id + ':' + p.arrival).sort().join() : ''
+
+  /** Every message says which call sends it and which one it is for, so a call that was replaced is never mixed with the new one. */
+  function tell(id: string, link: Link, data: Signal) {
+    socket.emit('signal', id, { ...data, session: link.session, peer: link.peer })
+  }
+
+  function hangUp(id: string) {
+    links.current.get(id)?.pc.close()
+    links.current.delete(id)
+  }
 
   function connect(id: string) {
     const pc = new RTCPeerConnection({ iceServers })
     // When both sides offer at once, the polite one yields. Each pair agrees on who that is.
-    const link: Link = { pc, stream: new MediaStream(), offering: false, ignoring: false, polite: now.current.room!.me < id }
+    const link: Link = {
+      pc, stream: new MediaStream(), offering: false, answering: false, ignoring: false, polite: now.current.room!.me < id,
+      session: Math.random().toString(36).slice(2),
+    }
     links.current.set(id, link)
     for (const track of local.current?.getTracks() ?? []) pc.addTrack(track, local.current!)
     pc.onnegotiationneeded = async () => {
       try {
         link.offering = true
         await pc.setLocalDescription()
-        socket.emit('signal', id, { description: pc.localDescription!.toJSON() })
+        tell(id, link, { description: pc.localDescription!.toJSON() })
       } catch {
         // The link was closed while the offer was being prepared.
       } finally {
         link.offering = false
       }
     }
-    pc.onicecandidate = ({ candidate }) => { if (candidate) socket.emit('signal', id, { candidate: candidate.toJSON() }) }
+    pc.onicecandidate = ({ candidate }) => { if (candidate) tell(id, link, { candidate: candidate.toJSON() }) }
     pc.ontrack = ({ track }) => {
       for (const old of link.stream.getTracks()) if (old.kind === track.kind && old !== track) link.stream.removeTrack(old)
       if (!link.stream.getTracks().includes(track)) link.stream.addTrack(track)
@@ -90,22 +116,44 @@ export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text
     return link
   }
 
-  async function receive(from: string, { description, candidate }: Signal) {
+  async function receive(from: string, { description, candidate, session, peer }: Signal) {
     if (!capable || !now.current.room?.players.some(p => p.id === from)) return
-    const link = links.current.get(from) ?? connect(from)
-    const { pc } = link
+    const known = links.current.get(from)
+    // Meant for a call this page already ended.
+    if (peer && peer !== known?.session) return
+    // A first offer from a call this one never talked to: the other page started over, so this side does too.
+    const restarted = Boolean(known?.peer && description?.type === 'offer' && !peer && session && session !== known.peer)
+    if (restarted) hangUp(from)
+    // Only an offer starts a call. Anything else without one is left over from a call that ended.
+    if ((restarted || !known) && description?.type !== 'offer') return
+    let link = (!restarted && known) || connect(from)
     try {
       if (description) {
-        const clash = description.type === 'offer' && (link.offering || pc.signalingState !== 'stable')
+        // An answer that comes twice, or late, has nothing left to answer.
+        if (description.type === 'answer' && link.pc.signalingState !== 'have-local-offer') return
+        const free = !link.offering && (link.pc.signalingState === 'stable' || link.answering)
+        const clash = description.type === 'offer' && !free
         link.ignoring = clash && !link.polite
         if (link.ignoring) return
-        await pc.setRemoteDescription(description)
+        // Both sides called at once before the call had started. Taking back a first offer leaves some
+        // browsers without a working call, so the polite side drops its own and answers with a clean one.
+        if (clash && !link.peer) {
+          hangUp(from)
+          link = connect(from)
+        }
+        const current = link
+        const { pc } = current
+        // Set before waiting, so the addresses that follow are not taken for strangers.
+        current.peer = session
+        current.answering = description.type === 'answer'
+        await pc.setRemoteDescription(description).finally(() => { current.answering = false })
         if (description.type === 'offer') {
           await pc.setLocalDescription()
-          socket.emit('signal', from, { description: pc.localDescription!.toJSON() })
+          tell(from, current, { description: pc.localDescription!.toJSON() })
         }
-      } else if (candidate) {
-        await pc.addIceCandidate(candidate).catch(error => { if (!link.ignoring) throw error })
+      } else if (candidate && (!session || session === link.peer)) {
+        const current = link
+        await current.pc.addIceCandidate(candidate).catch(error => { if (!current.ignoring) throw error })
       }
     } catch (error) {
       console.warn('No se pudo negociar el audio o el video.', error)
@@ -156,18 +204,22 @@ export function useMedia(room: RoomView | undefined, ready: boolean, warn: (text
 
   useEffect(() => {
     const listen = (from: string, data: Signal) => { void receive(from, data) }
-    socket.on('signal', listen)
-    return () => { socket.off('signal', listen) }
+    // A page that connects again holds no calls, so the one kept with its old self ends here.
+    // This runs in the order messages arrive, before any offer the new page sends next.
+    const greet = (view: RoomView) => {
+      for (const { id, arrival } of view.players) {
+        if (arrivals.current.get(id) !== arrival) hangUp(id)
+        arrivals.current.set(id, arrival)
+      }
+    }
+    socket.on('signal', listen).on('state', greet)
+    return () => { socket.off('signal', listen).off('state', greet) }
   }, [])
 
   // Keep one link per person present. Whoever left or dropped is hung up.
   useEffect(() => {
-    const present = new Set(code && ready ? others.split(',').filter(Boolean) : [])
-    for (const [id, { pc }] of links.current) {
-      if (present.has(id)) continue
-      pc.close()
-      links.current.delete(id)
-    }
+    const present = new Set(code && ready ? others.split(',').filter(Boolean).map(entry => entry.split(':')[0]) : [])
+    for (const id of [...links.current.keys()]) if (!present.has(id)) hangUp(id)
     if (capable && (on.mic || on.cam)) for (const id of present) if (!links.current.has(id)) connect(id)
     refresh()
   }, [code, ready, others, on.mic, on.cam, epoch])

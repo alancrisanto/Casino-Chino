@@ -8,7 +8,10 @@ import { applyMove, createGame, legalMoves, validateSettings } from '../../packa
 import type { Member, Room, RoomStore } from './store'
 
 type Peer = Socket<ClientEvents, ServerEvents>
-type Connection = { room: string; player: string; mic?: boolean; cam?: boolean }
+type Connection = { room: string; player: string; arrival: number; mic?: boolean; cam?: boolean }
+type Live = { mic: boolean; cam: boolean; arrival: number }
+// Numbers each connection. Starting from the clock keeps them different after the server restarts.
+let arrivals = Date.now()
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const random = () => randomInt(2 ** 32) / 2 ** 32
@@ -33,7 +36,7 @@ export function reachable(data: Signal, address: string): Signal | undefined {
   const parts = line.split(' ')
   if (!parts[4]?.endsWith('.local')) return
   parts[4] = ip
-  return { candidate: { ...data.candidate, candidate: parts.join(' ') } }
+  return { ...data, candidate: { ...data.candidate, candidate: parts.join(' ') } }
 }
 
 /**
@@ -95,7 +98,7 @@ function webSettings(input: Settings, playerCount: number): Settings {
 }
 
 /** Only public game data and this seat's own hand cross the socket boundary. */
-function project(room: Room, me: string, live: Map<string, { mic: boolean; cam: boolean }>): RoomView {
+function project(room: Room, me: string, live: Map<string, Live>): RoomView {
   const game = room.game
   const view: RoomView = {
     code: room.code, revision: room.revision, host: room.host, me, chat: room.chat ?? [],
@@ -103,7 +106,7 @@ function project(room: Room, me: string, live: Map<string, { mic: boolean; cam: 
       const dealt = game?.players.find(p => p.id === id)
       return {
         id, name, seat, online: live.has(id), playing: Boolean(dealt),
-        mic: live.get(id)?.mic ?? false, cam: live.get(id)?.cam ?? false,
+        mic: live.get(id)?.mic ?? false, cam: live.get(id)?.cam ?? false, arrival: live.get(id)?.arrival ?? 0,
         handCount: dealt?.hand.length ?? 0, capturedCount: dealt?.captured.length ?? 0, last: dealt?.last,
       }
     }),
@@ -154,10 +157,14 @@ export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomSto
     }
     if (!room) return
     // Voice and video belong to a connection. They end with it and are never stored.
-    const live = new Map<string, { mic: boolean; cam: boolean }>()
-    for (const [, { player, mic, cam }] of peers) {
+    const live = new Map<string, Live>()
+    for (const [, { player, mic, cam, arrival }] of peers) {
       const known = live.get(player)
-      live.set(player, { mic: Boolean(known?.mic || mic), cam: Boolean(known?.cam || cam) })
+      // A page that lost its network can come back before its old connection is noticed as gone.
+      // The newest connection tells the others that the page is a different one now.
+      live.set(player, {
+        mic: Boolean(known?.mic || mic), cam: Boolean(known?.cam || cam), arrival: Math.max(known?.arrival ?? 0, arrival),
+      })
     }
     for (const [peer, { player }] of peers) peer.emit('state', project(room, player, live))
   }
@@ -175,7 +182,7 @@ export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomSto
         const digest = typeof action.token === 'string' && hash(action.token)
         const member = existing!.players.find(p => p.tokenHash === digest)
         if (!member) throw new Refusal('Tu acceso a esta sala caducó.')
-        sessions.set(peer, { room: code, player: member.id })
+        sessions.set(peer, { room: code, player: member.id, arrival: ++arrivals })
         return { ok: true, code, token: action.token }
       }
       const players = existing?.players ?? []
@@ -186,7 +193,7 @@ export function bindRooms(io: Server<ClientEvents, ServerEvents>, store: RoomSto
       const { member, token } = newMember(action.name, players, seat)
       const room = existing ?? { code, revision: 0, host: member.id, updatedAt: Date.now() }
       store.save({ ...room, players: [...players, member] })
-      sessions.set(peer, { room: code, player: member.id })
+      sessions.set(peer, { room: code, player: member.id, arrival: ++arrivals })
       return { ok: true, code, token }
     }
 

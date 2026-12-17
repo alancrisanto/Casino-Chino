@@ -61,6 +61,8 @@ export type RoomView = {
     id: string; name: string; online: boolean; seat: number | null; playing: boolean
     /** Whether this person is sending voice or video right now. */
     mic: boolean; cam: boolean
+    /** Changes each time this person's page connects again. Whoever kept a call with the old page starts it over. */
+    arrival: number
     handCount: number; capturedCount: number; last?: Play
   }[]
   chat: ChatMessage[]
@@ -81,7 +83,14 @@ export type Action =
   | { type: 'leave' }
 export type Reply = { ok: true; code?: string; token?: string } | { ok: false; error: string }
 /** WebRTC negotiation. The server only relays it between two people of the same room. */
-export type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+export type Signal = {
+  description?: RTCSessionDescriptionInit
+  candidate?: RTCIceCandidateInit
+  /** Names the call that sends this. A page that starts over uses a new name, so the other side notices. */
+  session?: string
+  /** The call on the other side this is meant for, once it is known. */
+  peer?: string
+}
 export type ClientEvents = {
   action: (action: Action, reply: (response: Reply) => void) => void
   signal: (to: string, data: Signal) => void
