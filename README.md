@@ -140,4 +140,6 @@ La instalación de Chromium se requiere una vez si Playwright no lo tiene dispon
 
 ## Recursos
 
-Las ilustraciones del [abanico](./public/abanico.webp), el [dorso](./public/dorso.webp), las [figuras](./public/figuras.webp) y el [fieltro](./public/fieltro.webp) se generaron para el proyecto con Image Gen. Los valores y palos se dibujan a partir de la carta física que entrega el servidor. Las tipografías Radio Canada Big, Red Hat Text y Fira Code se sirven con la aplicación. Los avisos sonoros se sintetizan en el navegador, sin archivos de audio.
+La [baraja mutante](./public/baraja-mutante) usa las ilustraciones de Cíclope y Gambito de la referencia de Stitch. También incluye figuras reversibles, emblemas para los cuatro ases y un dorso azul y dorado adaptado con Image Gen. Los índices y símbolos se dibujan a partir del rango y palo que entrega el servidor. El abanico muestra las mismas cartas que se usan en partida.
+
+Los recursos de la [baraja original](./public/figuras.webp) y el [fieltro](./public/fieltro.webp) se conservan en el proyecto. Las tipografías Radio Canada Big, Red Hat Text y Fira Code se sirven con la aplicación. Los avisos sonoros se sintetizan en el navegador, sin archivos de audio.

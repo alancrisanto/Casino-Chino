@@ -1,0 +1,148 @@
+.face,
+.card-back {
+  position: relative;
+  display: block;
+  width: var(--card-width);
+  aspect-ratio: .73;
+  border-radius: 8% / 6%;
+  box-shadow: 0 6px 12px #00170852;
+  user-select: none;
+}
+
+.face {
+  container-type: inline-size;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(140deg, #fffdf5, #f5eddc);
+  color: var(--suit-ink);
+  font: bold 1em/1 Georgia, 'Times New Roman', serif;
+}
+
+.spades {
+  --suit-ink: #24202e;
+  --accent: #8a2c93;
+  --court-atlas: url('/baraja-mutante/espadas.webp');
+  --court-size: 200% 100%;
+  --emblem-position: 1% 1%;
+  --burst-angle: 125deg;
+}
+.hearts {
+  --suit-ink: #b3182a;
+  --accent: #dc562d;
+  --court-atlas: url('/baraja-mutante/corazones.webp');
+  --court-size: 200% 100%;
+  --emblem-position: 99% 1%;
+  --burst-angle: 81deg;
+}
+.diamonds {
+  --suit-ink: #9c1b34;
+  --accent: #c63870;
+  --court-atlas: url('/baraja-mutante/diamantes.webp');
+  --court-size: 300% 100%;
+  --emblem-position: 1% 99%;
+  --burst-angle: 156deg;
+}
+.clubs {
+  --suit-ink: #14302b;
+  --accent: #0f825e;
+  --court-atlas: url('/baraja-mutante/treboles.webp');
+  --court-size: 300% 100%;
+  --emblem-position: 99% 99%;
+  --burst-angle: 43deg;
+}
+
+.corner {
+  position: absolute;
+  inset: 4.5% auto auto 4.5%;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  font: bold 24cqw/.82 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.09em;
+}
+.corner:last-child { inset: auto 4.5% 4.5% auto; transform: rotate(180deg) }
+.face i { display: block; font: normal 1em/1 'Times New Roman', serif; letter-spacing: normal }
+.corner i { font-size: 18cqw; margin-top: 2cqw }
+.rank-ten .corner { font-size: 19cqw }
+.rank-ten .corner i { font-size: 16cqw }
+.court-face .corner { font-size: 22cqw }
+
+.court,
+.pip-art {
+  position: absolute;
+  inset: 9% 19%;
+  border-radius: 4% / 3%;
+}
+.court {
+  background: var(--accent) var(--court-atlas) 0 center / var(--court-size) no-repeat;
+  box-shadow: 0 0 0 .85cqw var(--suit-ink), 0 0 0 1.65cqw #f9eed3, 0 0 0 2.15cqw var(--accent);
+}
+.court.gambit {
+  background-image: url('/baraja-mutante/gambito.webp');
+  background-size: 192.28% 155.04%;
+  background-position: 50.7% 49.53%;
+}
+.court.cyclops {
+  background-image: url('/baraja-mutante/ciclope.webp');
+  background-size: 207.407% 165.29%;
+  background-position: 49.78% 48.52%;
+}
+
+.ace,
+.pip-art > span {
+  position: absolute;
+  display: block;
+  aspect-ratio: 1;
+  background: url('/baraja-mutante/ases.webp') var(--emblem-position) / 204% 204% no-repeat;
+  mix-blend-mode: multiply;
+}
+.ace {
+  inset: 24% 8% auto;
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent),
+    linear-gradient(transparent, #000 6%, #000 94%, transparent);
+  mask-composite: intersect;
+}
+.ace-face::before {
+  content: '';
+  position: absolute;
+  inset: 8% 12%;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 6% / 4%;
+  clip-path: polygon(20% 0, 100% 0, 100% 72%, 80% 100%, 0 100%, 0 28%);
+}
+.pip-art {
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--accent) 12%, transparent) .55px, transparent .8px) 0 0 / 3px 3px,
+    repeating-conic-gradient(from var(--burst-angle) at 50% 50%, transparent 0deg 26deg, #fff9ea 26deg 37deg),
+    color-mix(in srgb, var(--accent) 12%, #fff9ea);
+}
+.pip-art > span { width: 81%; opacity: .12 }
+.pips {
+  position: absolute;
+  inset: 19% 32%;
+  display: flex;
+  justify-content: space-between;
+  font-size: 20cqw;
+}
+.pips > span { display: flex; width: 0; flex-direction: column; justify-content: space-between; align-items: center }
+.pips > span:nth-child(2) { justify-content: space-evenly }
+.pips-2 > span:nth-child(2), .pips-3 > span:nth-child(2) { justify-content: space-between; font-size: 27cqw }
+.pips-7 > span:nth-child(2) { justify-content: flex-start; padding-top: 47% }
+.pips .inverted { transform: rotate(180deg) }
+
+.card-back {
+  background: #121e37 url('/baraja-mutante/reverso.webp') center / 100% 100% no-repeat;
+}
+.deck-fan { display: grid; place-items: center }
+.fan-card { position: absolute; --card-width: 40%; width: var(--card-width); max-width: 240px }
+.fan-card .face, .fan-card .card-back { width: 100%; box-shadow: 0 18px 32px #04090bc9 }
+.fan-king { transform: translate(-58%, 2%) rotate(-16deg); z-index: 1 }
+.fan-back { transform: translateY(-5%) rotate(-1deg); z-index: 2 }
+.fan-jack { transform: translate(58%, 2%) rotate(16deg); z-index: 3 }
+.fan-back .card-back { border: 1px solid #d3ae60 }
+@media (max-width: 760px) {
+  .fan-card { --card-width: 38% }
+}

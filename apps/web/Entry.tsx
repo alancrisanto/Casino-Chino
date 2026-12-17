@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { defaultSettings, limits, seatCount, type RoomView } from '../../packages/contracts'
 import { Avatar, MediaIcons } from './media'
+import { DeckFan } from './PlayingCard'
 import { invitation, type Send } from './session'
 import './table.css'
 
@@ -21,7 +22,7 @@ export function Entry({ send, busy }: { send: Send; busy: boolean }) {
   }
 
   return <main className="entry">
-    <div className="fan"><img src="/abanico.webp" alt="" /></div>
+    <DeckFan />
     <form className="paper entry-form" onSubmit={submit}>
       <h1>Casino Chino</h1>
       <p>Gana quien termine con menos puntos.</p>

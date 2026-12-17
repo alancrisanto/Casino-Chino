@@ -115,7 +115,6 @@ nav { gap: 8px }
 .center .chat-log { flex-basis: 120px }
 .entry { width: 92%; max-width: 1120px; grid-template-columns: 1fr minmax(340px, 420px); gap: 32px; padding: 16px 0 56px }
 .fan { aspect-ratio: 1.18; position: relative; background: radial-gradient(closest-side, #1e7d4670, #1e7d4600) }
-.fan img { width: 100%; position: absolute; top: 50%; transform: translateY(-51%) rotate(-3deg); filter: drop-shadow(0 15px 14px var(--shadow-deep)) }
 .paper { color: var(--on); background: var(--surface-low); border: 1px solid var(--line); border-radius: 16px; padding: 32px; box-shadow: 0 10px 30px var(--shadow-deep) }
 .paper p { color: var(--muted); text-wrap: pretty }
 .entry-form { font-size: 16px; line-height: 22px }

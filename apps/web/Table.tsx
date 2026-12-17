@@ -1,37 +1,14 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Crown, Hand, Layers, RotateCcw, WifiOff } from 'lucide-react'
-import { seatCount, type Build, type Card, type Move, type Play, type RoomView } from '../../packages/contracts'
+import { seatCount, type Build, type Move, type Play, type RoomView } from '../../packages/contracts'
 import { Avatar, MediaIcons } from './media'
+import { Face, cardLabel as titleOf, cardSymbol as short } from './PlayingCard'
 import type { Send } from './session'
 import './table.css'
 
 type TableProps = { room: RoomView; send: Send; busy: boolean; chat: ReactNode }
 type GameView = NonNullable<RoomView['game']>
-const ranks: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }
-const suits = { '♦': 'diamantes', '♠': 'espadas', '♥': 'corazones', '♣': 'tréboles' }
-const rankOf = (card: Card) => ranks[card.rank] ?? String(card.rank)
-const titleOf = (card: Card) => rankOf(card) + ' de ' + suits[card.suit]
-const short = (card: Card) => rankOf(card) + card.suit
 const verbs = { capture: 'llevó con', discard: 'lanzó', create: 'armó con', extend: 'extendió con' }
-
-function Pips({ rank, suit }: Card) {
-  if (rank === 14) return <span className="ace">{suit}</span>
-  if (rank > 10) return <span className="court" style={{ backgroundPositionX: (rank - 11) * 50 + '%' }} />
-  const sides = rank <= 3 ? 0 : rank < 6 ? 2 : rank < 9 ? 3 : 4
-  const middle = rank - sides * 2
-  const column = (n: number) => <span>{Array.from({ length: n }, (_, i) =>
-    <i key={i} className={i + 0.5 > n / 2 ? 'inverted' : ''}>{suit}</i>)}</span>
-  return <span className={'pips n' + rank}>
-    {column(sides)}{column(middle)}{column(sides)}
-  </span>
-}
-
-function Face({ card }: { card: Card }) {
-  const corner = <span className="corner">{rankOf(card)}<i>{card.suit}</i></span>
-  return <span className={'face ' + ('♥♦'.includes(card.suit) ? 'red' : '')} aria-hidden="true">
-    {corner}<Pips {...card} />{corner}
-  </span>
-}
 
 /** The cards of an armada, fanned as a pile, with what each unit adds up to underneath. */
 function Armada({ build, index, owner }: { build: Build; index: number; owner?: string }) {
@@ -105,7 +82,7 @@ function Seat({ offset, index, room }: { offset: number; index: number; room: Ro
       <p className="mono deed">{current ? 'Su turno' : player.online ? lastPlay(player.last, deeds.theirs) : 'Sin conexión'}</p>
     </div>
     <div className="backs" aria-hidden="true">
-      {Array.from({ length: Math.min(4, player.handCount) }, (_, i) => <span key={i} />)}
+      {Array.from({ length: Math.min(4, player.handCount) }, (_, i) => <span className="card-back" key={i} />)}
     </div>
   </article>
 }
